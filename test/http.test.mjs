@@ -14,7 +14,7 @@ async function freePort() {
   return port;
 }
 
-test("HTTP: health is open, /mcp needs the bearer token, unknown sessions get 404, tools work", async (t) => {
+test("HTTP: health is open, /mcp needs the bearer token, a session from before a restart is still answered, tools work", async (t) => {
   const monica = createServer((req, res) => {
     res.setHeader("Content-Type", "application/json");
     if (req.headers.authorization !== "Bearer monica-token") return res.writeHead(401).end("{}");
@@ -38,8 +38,11 @@ test("HTTP: health is open, /mcp needs the bearer token, unknown sessions get 40
   assert.equal((await fetch(`${base}/health`)).status, 200);
   assert.equal((await fetch(`${base}/mcp`, { method: "POST" })).status, 401);
   assert.equal((await fetch(`${base}/mcp`, { method: "POST", headers: { Authorization: "Bearer wrong" } })).status, 401);
-  const stale = await fetch(`${base}/mcp`, { method: "POST", headers: { Authorization: "Bearer mcp-token", "mcp-session-id": "gone", "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, body: "{}" });
-  assert.equal(stale.status, 404);
+  const gone = { Authorization: "Bearer mcp-token", "mcp-session-id": "gone", "Content-Type": "application/json", Accept: "application/json, text/event-stream" };
+  const stale = await fetch(`${base}/mcp`, { method: "POST", headers: gone, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "monica_status", arguments: {} } }) });
+  assert.equal(stale.status, 200, "clients that keep an old session id after a restart still get answers");
+  assert.match(await stale.text(), /me@example\.com/);
+  assert.equal((await fetch(`${base}/mcp`, { method: "GET", headers: gone })).status, 404, "only a POST is answered without its session");
 
   const client = new Client({ name: "test", version: "1" }, { capabilities: {} });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { Authorization: "Bearer mcp-token" } } }));

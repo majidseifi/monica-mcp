@@ -66,10 +66,16 @@ export function startHttp(cfg: Config, makeServer: () => Server) {
     const sid = Array.isArray(id) ? id[0] : id;
     if (sid) {
       const t = sessions.get(sid);
-      // an unknown session (e.g. from before a restart): 404 tells the
-      // client to start a new one
-      if (!t) return json(res, 404, { jsonrpc: "2.0", error: { code: -32001, message: "Session not found" }, id: null });
-      return t.handleRequest(req, res);
+      if (t) return t.handleRequest(req, res);
+      // An unknown session, from before a restart. The spec has the client
+      // start a new one on 404, but some keep sending the old id forever
+      // (n8n's agents), so a POST gets a one-off stateless server instead:
+      // the tools keep no state between calls.
+      if (req.method !== "POST") return json(res, 404, { jsonrpc: "2.0", error: { code: -32001, message: "Session not found" }, id: null });
+      const once = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+      res.on("close", () => void once.close());
+      await makeServer().connect(once);
+      return once.handleRequest(req, res);
     }
     if (req.method !== "POST") return json(res, 400, { error: "start a session with POST /mcp" });
     const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => randomUUID(), onsessioninitialized: (s): void => { sessions.set(s, transport); } });
