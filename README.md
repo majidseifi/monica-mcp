@@ -14,14 +14,14 @@ It targets **Monica 4** (the classic version, 4.1.2 being its latest release), t
 |---|---|
 | `monica_contacts` | Search, list, read, create, update and delete contacts, including job, company, food preferences and how they met. A contact's profile comes with its details, recent notes, activities, reminders, pets and life events. |
 | `monica_contact_info` | Contact fields (email, phone, social profiles), postal addresses, tags, pets and life events (new job, moved, marriage…). |
-| `monica_relationships` | How contacts are related: partner, parent, friend, colleague… |
+| `monica_relationships` | How contacts are related: partner, parent, friend, colleague… including people known only through a contact. |
 | `monica_notes` | Things to remember about someone. |
 | `monica_activities` | Things done together, with one or more contacts, and how they felt. |
-| `monica_calls` | Phone calls. |
-| `monica_conversations` | Message threads, by channel. |
+| `monica_calls` | Phone calls: who called, what was said, how it felt. |
+| `monica_conversations` | Message threads, by channel; messages can be edited and removed. |
 | `monica_reminders` | One-off and repeating reminders, listed by when they next come round. |
 | `monica_tasks` | To-dos tied to a contact. |
-| `monica_gifts_debts` | Gift ideas, gifts given and received, and money owed either way. |
+| `monica_gifts_debts` | Gift ideas, gifts given and received (with value, link, comment, date, who it's for and a photo), and money owed either way. |
 | `monica_journal` | Journal entries. |
 | `monica_reference` | Genders, countries, currencies, activity types, relationship types, contact field types and tags; adds custom ones. |
 | `monica_media` | Documents and photos attached to contacts. |

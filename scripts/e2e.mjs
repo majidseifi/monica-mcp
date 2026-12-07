@@ -68,6 +68,15 @@ try {
     created.push(charles.id);
     expect(charles.birthdate === "--12-26", charles.birthdate);
   });
+  await check("contacts keep their birthday reminder across updates, unless told not to", async () => {
+    const bdays = async () => (await call("monica_reminders", { action: "list", contact: charles.id })).reminders.filter((r) => /birthday/i.test(r.title)).length;
+    expect((await bdays()) === 1, "a birthdate comes with a yearly reminder");
+    await call("monica_contacts", { action: "update", contact: charles.id, nickname: "Difference" });
+    expect((await bdays()) === 1, "an update keeps it");
+    await call("monica_contacts", { action: "update", contact: charles.id, birthday_reminder: false });
+    expect((await bdays()) === 0, "birthday_reminder: false removes it");
+    await call("monica_contacts", { action: "update", contact: charles.id, nickname: null, birthday_reminder: true });
+  });
   await check("contacts update keeps what isn't changed", async () => {
     const u = await call("monica_contacts", { action: "update", contact: A, nickname: "Enchantress", company: "Royal Society" });
     expect(u.nickname === "Enchantress" && u.birthdate === "1815-12-10" && u.job === "Mathematician" && u.company === "Royal Society" && u.gender === "Woman", JSON.stringify(u));
@@ -141,6 +150,13 @@ try {
   await check("removing without confirm is refused", () => expectError("monica_contact_info", { action: "remove", kind: "field", id: 1 }, /confirm/));
 
   // relationships
+  await check("relationships with a new person, kept as a partial contact", async () => {
+    const r = await call("monica_relationships", { action: "add", contact: A, type: "parent", new_person: { first_name: `Byron ${run}`, gender: "Woman", birthdate: "1816-12-10" } });
+    expect(r.is === "parent" && r.of?.includes(`Byron ${run}`), JSON.stringify(r));
+    expect((await call("monica_relationships", { action: "list", contact: A })).relationships.some((x) => JSON.stringify(x).includes(`Byron ${run}`)), "listed");
+    expect((await call("monica_contacts", { action: "search", query: `Byron ${run}` })).total === 0, "not in the contact list");
+    await call("monica_relationships", { action: "remove", id: r.id, confirm: true });
+  });
   await check("relationships add / list / update / remove", async () => {
     const r = await call("monica_relationships", { action: "add", contact: A, type: "friend", other: B });
     expect(r.is === "friend", JSON.stringify(r));
@@ -174,6 +190,24 @@ try {
     const u = await call("monica_activities", { action: "update", id: a.id, summary: "Soirée, again" });
     expect(u.emotions.join() === "joy,relief", JSON.stringify(u));
     await call("monica_activities", { action: "delete", id: a.id, confirm: true });
+  });
+  await check("calls: who called and how it felt, kept across an update", async () => {
+    const c = await call("monica_calls", { action: "create", contact: B, content: "Engines", who_called: "them", emotions: ["excitement"] });
+    expect(c.who_called === "them" && c.emotions.join() === "excitement", JSON.stringify(c));
+    const u = await call("monica_calls", { action: "update", id: c.id, content: "Engines, again" });
+    expect(u.who_called === "them" && u.emotions.join() === "excitement" && u.content === "Engines, again", JSON.stringify(u));
+    await call("monica_calls", { action: "delete", id: c.id, confirm: true });
+  });
+  await check("conversations update, update_message, delete_message", async () => {
+    const c = await call("monica_conversations", { action: "create", contact: B, channel: "Email", date: "2026-03-01", messages: [{ from: "me", text: "First" }, { from: "them", text: "Second" }] });
+    const u = await call("monica_conversations", { action: "update", id: c.id, channel: "Telegram", date: "2026-03-02" });
+    expect(u.channel === "Telegram" && u.date === "2026-03-02" && u.messages.length === 2, JSON.stringify(u));
+    const first = u.messages.find((x) => x.text === "First");
+    const m = await call("monica_conversations", { action: "update_message", id: c.id, message_id: first.id, text: "First, edited" });
+    expect(m.messages.some((x) => x.text === "First, edited" && x.from === "me"), JSON.stringify(m));
+    const d = await call("monica_conversations", { action: "delete_message", id: c.id, message_id: first.id, confirm: true });
+    expect(d.messages.length === 1, JSON.stringify(d));
+    await call("monica_conversations", { action: "delete", id: c.id, confirm: true });
   });
   await check("calls create / update", async () => {
     const c = await call("monica_calls", { action: "create", contact: A, content: "Talked about looms" });
@@ -211,6 +245,16 @@ try {
     expect(d.direction === "they owe me" && d.status === "outstanding", JSON.stringify(d));
     const d2 = await call("monica_gifts_debts", { action: "update", kind: "debt", id: d.id, settled: true });
     expect(d2.status === "settled" && d2.reason === "Lunch", JSON.stringify(d2));
+  });
+  await check("gifts: value, who it's for and a photo", async () => {
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const p = await call("monica_media", { action: "upload", kind: "photo", contact: B, base64: png, filename: "engine.png" });
+    const g = await call("monica_gifts_debts", { action: "create", kind: "gift", contact: B, name: "Gears", value: 42, for: A, photo: p.id });
+    expect(String(g.value).includes("42") && g.for?.name?.includes("Ada") && g.photos?.length === 1, JSON.stringify(g));
+    const u = await call("monica_gifts_debts", { action: "update", kind: "gift", id: g.id, status: "offered" });
+    expect(String(u.value).includes("42") && u.for?.name?.includes("Ada"), JSON.stringify(u));
+    await call("monica_gifts_debts", { action: "delete", kind: "gift", id: g.id, confirm: true });
+    await call("monica_media", { action: "delete", kind: "photo", id: p.id, confirm: true });
   });
   await check("contacts get includes the lot", async () => {
     const g = await call("monica_contacts", { action: "get", contact: A, include: ["fields", "notes", "activities", "reminders", "tasks", "calls", "conversations", "gifts", "debts"] });

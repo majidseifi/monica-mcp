@@ -167,3 +167,78 @@ test("contact_info adds a pet and a life event, activities take emotions", async
   assert.deepEqual(sent.pop().body.emotions, [24, 48]);
   await assert.rejects(run("monica_activities", { action: "create", contacts: ["Elia"], summary: "x", emotions: ["meh"] }), /no emotion "meh"/);
 });
+
+function recorder(gets = {}) {
+  const sent = [];
+  const monica = {
+    sent,
+    async req(method, path, body) {
+      sent.push({ method, path, body });
+      if (method === "GET" && gets[path]) return { data: gets[path] };
+      return { data: { id: 7, ...body, contact: { id: 5, complete_name: "Elia Mitchell" } } };
+    },
+  };
+  const ids = { Elia: 5, Hamid: 6, Daisy: 8 };
+  const ctx = {
+    monica,
+    resolve: {
+      contact: async (n) => ({ id: ids[n] ?? n, name: String(n) }),
+      contacts: async (ns) => ns.map((n) => ({ id: ids[n] ?? n })),
+      relationshipType: async () => ({ id: 3 }),
+      gender: async () => ({ id: 2 }),
+      contactFieldType: async () => ({ id: 4 }),
+      forgetContact() {},
+    },
+  };
+  const run = (n, input) => { const t = TOOLS.find((x) => x.name === n); return t.handler(ctx, t.input.parse(input)); };
+  return { sent, run };
+}
+
+test("gifts: the value goes in as amount, with who it's for and a photo", async () => {
+  const { sent, run } = recorder({ "/gifts/7": { id: 7, contact: { id: 5 }, name: "Book", status: "idea", amount: 30, recipient: { id: 6 }, url: null, comment: null, date: null } });
+  await run("monica_gifts_debts", { action: "create", kind: "gift", contact: "Elia", name: "Book", value: 30, for: "Hamid", photo: 9 });
+  assert.deepEqual(sent[0].body, { contact_id: 5, name: "Book", status: "idea", amount: 30, url: null, comment: null, date: null, recipient_id: 6 });
+  assert.deepEqual(sent[1], { method: "PUT", path: "/gifts/7/photo/9", body: undefined });
+  sent.length = 0;
+  await run("monica_gifts_debts", { action: "update", kind: "gift", id: 7, status: "offered" });
+  assert.equal(sent[1].body.amount, 30, "the value is kept");
+  assert.equal(sent[1].body.recipient_id, 6, "who it's for is kept");
+});
+
+test("calls: who called and emotions", async () => {
+  const { sent, run } = recorder({ "/calls/7": { id: 7, contact: { id: 5 }, called_at: "2026-12-01T00:00:00Z", content: "x", contact_called: true } });
+  await run("monica_calls", { action: "create", contact: "Elia", who_called: "them", emotions: ["joy"] });
+  assert.equal(sent[0].body.contact_called, true);
+  assert.deepEqual(sent[0].body.emotions, [24]);
+  sent.length = 0;
+  await run("monica_calls", { action: "update", id: 7, content: "y" });
+  assert.equal(sent[1].body.contact_called, true, "who called is kept");
+  assert.equal(sent[1].body.emotions, undefined, "emotions left out are kept by Monica");
+});
+
+test("contacts: a known birthdate keeps its yearly reminder, and a food-only update leaves the profile alone", async () => {
+  const cur = { id: 5, first_name: "Elia", information: { dates: { birthdate: { date: "1990-04-03T00:00:00Z", is_year_unknown: false } } } };
+  const { sent, run } = recorder({ "/contacts/5": cur });
+  await run("monica_contacts", { action: "update", contact: "Elia", food_preferences: "Vegan" });
+  assert.ok(!sent.some((x) => x.method === "PUT" && x.path === "/contacts/5"), "no profile rewrite");
+  assert.ok(sent.some((x) => x.method === "PUT" && x.path === "/contacts/5/food"));
+  sent.length = 0;
+  await run("monica_contacts", { action: "update", contact: "Elia", nickname: "E" });
+  const put = sent.find((x) => x.method === "PUT" && x.path === "/contacts/5");
+  assert.equal(put.body.birthdate_add_reminder, true);
+  assert.equal(put.body.birthdate_year, 1990);
+  sent.length = 0;
+  await run("monica_contacts", { action: "update", contact: "Elia", birthday_reminder: false });
+  assert.equal(sent.find((x) => x.method === "PUT").body.birthdate_add_reminder, false);
+});
+
+test("relationships: a new person is created as a partial contact first", async () => {
+  const { sent, run } = recorder();
+  await run("monica_relationships", { action: "add", contact: "Elia", type: "parent", new_person: { first_name: "Sara", birthdate: "2019-05-01" } });
+  assert.equal(sent[0].path, "/contacts");
+  assert.equal(sent[0].body.is_partial, true);
+  assert.equal(sent[0].body.first_name, "Sara");
+  assert.equal(sent[0].body.birthdate_year, 2019);
+  assert.deepEqual(sent[1].body, { contact_is: 5, relationship_type_id: 3, of_contact: 7 });
+  await assert.rejects(run("monica_relationships", { action: "add", contact: "Elia", type: "parent" }), /other .* or new_person/);
+});

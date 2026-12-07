@@ -4,6 +4,7 @@ import { z } from "zod";
 import * as f from "../format.js";
 import { Confirm, Contact, type Ctx, Day, Id, Limit, today, tool, WRITES } from "./common.js";
 import { EMOTIONS, fixedId, LIFE_EVENT_TYPES, PET_CATEGORIES } from "../resolve.js";
+import { applyProfile, profileBody } from "./contacts.js";
 
 // Life events can be known to the year or month only
 const LifeEventDate = z.string().regex(/^\d{4}(-\d{2}(-\d{2})?)?$/, "use YYYY-MM-DD, YYYY-MM or YYYY");
@@ -183,14 +184,28 @@ export const relationshipsTool = tool({
   description: [
     "How contacts are related. A relationship reads 'contact is <type> of other', e.g. contact=Alice, type=parent, other=Bob means Alice is Bob's parent; Monica records the reverse (Bob is Alice's child) itself.",
     "• list — a contact's relationships.",
-    "• add — relate two contacts.",
+    "• add — relate two contacts; for someone who isn't a contact of their own (a friend's child, a colleague's partner) give new_person instead of other: Monica keeps them as a partial contact, shown only on this contact's page.",
     "• update — change a relationship's type.",
     "• remove — delete a relationship (confirm: true).",
     "Types include partner, spouse, date, ex, parent, child, sibling, grandparent, uncle, cousin, friend, bestfriend, colleague, boss, mentor (monica_reference kind=relationship_types).",
   ].join(" "),
   input: z.discriminatedUnion("action", [
     z.object({ action: z.literal("list"), contact: Contact }),
-    z.object({ action: z.literal("add"), contact: Contact, type: z.string().min(1), other: Contact }),
+    z.object({
+      action: z.literal("add"),
+      contact: Contact,
+      type: z.string().min(1),
+      other: Contact.optional().describe("An existing contact"),
+      new_person: z
+        .object({
+          first_name: z.string().min(1).max(100),
+          last_name: z.string().max(100).optional(),
+          gender: z.string().optional().describe("e.g. Woman, Man"),
+          birthdate: z.string().regex(/^(\d{4}-)?\d{2}-\d{2}$/, "use YYYY-MM-DD, or MM-DD when the year isn't known").optional(),
+        })
+        .optional()
+        .describe("Instead of other: a new person known only through this contact"),
+    }),
     z.object({ action: z.literal("update"), id: Id("relationship"), type: z.string().min(1) }),
     z.object({ action: z.literal("remove"), id: Id("relationship"), confirm: Confirm }),
   ]),
@@ -204,9 +219,16 @@ export const relationshipsTool = tool({
         return { contact: c.name ? c : { id: c.id }, relationships: (await m.list(`/contacts/${c.id}/relationships`)).map(rel) };
       }
       case "add": {
-        const [a, b] = await ctx.resolve.contacts([input.contact, input.other]);
+        if ((input.other === undefined) === (input.new_person === undefined)) throw new Error("give other (an existing contact) or new_person, not both");
+        const a = await ctx.resolve.contact(input.contact);
+        let other: number;
+        if (input.new_person) {
+          const body = { ...profileBody({ first_name: input.new_person.first_name }), is_partial: true };
+          await applyProfile(ctx, body, input.new_person);
+          other = (await m.req("POST", "/contacts", body)).data.id;
+        } else other = (await ctx.resolve.contact(input.other!)).id;
         const t = await ctx.resolve.relationshipType(input.type);
-        return rel((await m.req("POST", "/relationships", { contact_is: a.id, relationship_type_id: t.id, of_contact: b.id })).data);
+        return rel((await m.req("POST", "/relationships", { contact_is: a.id, relationship_type_id: t.id, of_contact: other })).data);
       }
       case "update": {
         const t = await ctx.resolve.relationshipType(input.type);
@@ -262,8 +284,8 @@ export const notesTool = tool({
   },
 });
 
-const Emotions = z.array(z.string().min(1)).min(1).describe("How it felt: emotion names, e.g. joy, happiness, excitement, love, relief");
-const emotionId = (name: string) => fixedId(EMOTIONS, "emotion", name);
+export const Emotions = z.array(z.string().min(1)).min(1).describe("How it felt: emotion names, e.g. joy, happiness, excitement, love, relief");
+export const emotionId = (name: string) => fixedId(EMOTIONS, "emotion", name);
 
 export const activitiesTool = tool({
   name: "monica_activities",

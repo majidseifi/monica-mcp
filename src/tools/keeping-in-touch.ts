@@ -3,6 +3,7 @@
 import { z } from "zod";
 import * as f from "../format.js";
 import { Confirm, Contact, Day, Id, Limit, today, tool, WRITES } from "./common.js";
+import { emotionId, Emotions } from "./people.js";
 
 // Monica sorts lists by creation only; these are then ordered by their date
 const byDate = (a: any, b: any) => String(b.date).localeCompare(String(a.date));
@@ -10,18 +11,27 @@ const byDate = (a: any, b: any) => String(b.date).localeCompare(String(a.date));
 const contactPath = async (ctx: any, contact: unknown, path: string) =>
   contact === undefined ? `/${path}` : `/contacts/${(await ctx.resolve.contact(contact)).id}/${path}`;
 
+const WhoCalled = z.enum(["me", "them"]).describe("Who made the call: me (default) or them");
+
 export const callsTool = tool({
   name: "monica_calls",
   description: [
     "Phone calls with contacts.",
     "• list — a contact's calls, or the most recent across everyone.",
-    "• create — log a call (date: today by default) with what was said.",
-    "• update / delete — by id (delete needs confirm: true).",
+    "• create — log a call (date: today by default) with what was said, who called whom, and how it felt (emotions by name, e.g. joy, relief).",
+    "• update / delete — by id (delete needs confirm: true); emotions, if given, replace the list.",
   ].join(" "),
   input: z.discriminatedUnion("action", [
     z.object({ action: z.literal("list"), contact: Contact.optional(), limit: Limit }),
-    z.object({ action: z.literal("create"), contact: Contact, date: Day.optional(), content: z.string().max(100000).optional().describe("What was talked about") }),
-    z.object({ action: z.literal("update"), id: Id("call"), date: Day.optional(), content: z.string().max(100000).nullable().optional() }),
+    z.object({
+      action: z.literal("create"),
+      contact: Contact,
+      date: Day.optional(),
+      content: z.string().max(100000).optional().describe("What was talked about"),
+      who_called: WhoCalled.optional(),
+      emotions: Emotions.optional(),
+    }),
+    z.object({ action: z.literal("update"), id: Id("call"), date: Day.optional(), content: z.string().max(100000).nullable().optional(), who_called: WhoCalled.optional(), emotions: Emotions.optional() }),
     z.object({ action: z.literal("delete"), id: Id("call"), confirm: Confirm }),
   ]),
   annotations: { ...WRITES, title: "Monica calls" },
@@ -32,13 +42,21 @@ export const callsTool = tool({
         return { calls: (await m.page(await contactPath(ctx, input.contact, "calls"), { limit: input.limit, sort: "-created_at" })).data.map(f.call).sort(byDate) };
       case "create": {
         const c = await ctx.resolve.contact(input.contact);
-        return f.call((await m.req("POST", "/calls", { contact_id: c.id, called_at: input.date ?? today(), content: input.content ?? null })).data);
+        const body: Record<string, any> = { contact_id: c.id, called_at: input.date ?? today(), content: input.content ?? null, contact_called: input.who_called === "them" };
+        if (input.emotions) body.emotions = input.emotions.map(emotionId);
+        return f.call((await m.req("POST", "/calls", body)).data);
       }
       case "update": {
         const cur = (await m.req("GET", `/calls/${input.id}`)).data;
-        return f.call(
-          (await m.req("PUT", `/calls/${input.id}`, { contact_id: cur.contact.id, called_at: input.date ?? f.day(cur.called_at), content: input.content !== undefined ? input.content : cur.content })).data,
-        );
+        const body: Record<string, any> = {
+          contact_id: cur.contact.id,
+          called_at: input.date ?? f.day(cur.called_at),
+          content: input.content !== undefined ? input.content : cur.content,
+          contact_called: input.who_called ? input.who_called === "them" : !!cur.contact_called,
+        };
+        // left out, Monica keeps the call's emotions
+        if (input.emotions) body.emotions = input.emotions.map(emotionId);
+        return f.call((await m.req("PUT", `/calls/${input.id}`, body)).data);
       }
       case "delete":
         await m.req("DELETE", `/calls/${input.id}`);
@@ -61,6 +79,8 @@ export const conversationsTool = tool({
     "• get — one conversation with its messages.",
     "• create — record a conversation on a channel (a contact field type such as Email, Phone, Whatsapp, Telegram) with its messages.",
     "• add_message — append a message to a conversation.",
+    "• update — change a conversation's channel or date.",
+    "• update_message / delete_message — change or remove one message by message_id (delete_message needs confirm: true).",
     "• delete — remove a conversation (confirm: true).",
   ].join(" "),
   input: z.discriminatedUnion("action", [
@@ -74,6 +94,16 @@ export const conversationsTool = tool({
       messages: z.array(Message).max(200).default([]),
     }),
     z.object({ action: z.literal("add_message"), id: Id("conversation"), from: z.enum(["me", "them"]), text: z.string().min(1).max(100000), date: Day.optional() }),
+    z.object({ action: z.literal("update"), id: Id("conversation"), channel: z.string().min(1).optional(), date: Day.optional() }),
+    z.object({
+      action: z.literal("update_message"),
+      id: Id("conversation"),
+      message_id: Id("message"),
+      from: z.enum(["me", "them"]).optional(),
+      text: z.string().min(1).max(100000).optional(),
+      date: Day.optional(),
+    }),
+    z.object({ action: z.literal("delete_message"), id: Id("conversation"), message_id: Id("message"), confirm: Confirm }),
     z.object({ action: z.literal("delete"), id: Id("conversation"), confirm: Confirm }),
   ]),
   annotations: { ...WRITES, title: "Monica conversations" },
@@ -99,6 +129,27 @@ export const conversationsTool = tool({
         await addMessage(input.id, conv.contact.id, input, f.day(conv.happened_at) ?? today());
         return f.conversation((await m.req("GET", `/conversations/${input.id}`)).data);
       }
+      case "update": {
+        const cur = (await m.req("GET", `/conversations/${input.id}`)).data;
+        const channel = input.channel ? (await ctx.resolve.contactFieldType(input.channel)).id : cur.contact_field_type.id;
+        await m.req("PUT", `/conversations/${input.id}`, { contact_field_type_id: channel, happened_at: input.date ?? f.day(cur.happened_at) });
+        return f.conversation((await m.req("GET", `/conversations/${input.id}`)).data);
+      }
+      case "update_message": {
+        const conv = (await m.req("GET", `/conversations/${input.id}`)).data;
+        const msg = (conv.messages ?? []).find((x: any) => x.id === input.message_id);
+        if (!msg) throw new Error(`conversation ${input.id} has no message ${input.message_id}`);
+        await m.req("PUT", `/conversations/${input.id}/messages/${input.message_id}`, {
+          contact_id: conv.contact.id,
+          written_at: input.date ?? f.day(msg.written_at),
+          written_by_me: input.from ? input.from === "me" : !!msg.written_by_me,
+          content: input.text ?? msg.content,
+        });
+        return f.conversation((await m.req("GET", `/conversations/${input.id}`)).data);
+      }
+      case "delete_message":
+        await m.req("DELETE", `/conversations/${input.id}/messages/${input.message_id}`);
+        return f.conversation((await m.req("GET", `/conversations/${input.id}`)).data);
       case "delete":
         await m.req("DELETE", `/conversations/${input.id}`);
         return { removed: "conversation", id: input.id };
@@ -223,8 +274,8 @@ export const giftsDebtsTool = tool({
   description: [
     "Gifts (ideas, given, received) and money owed between you and contacts. Choose kind, then:",
     "• list — a contact's, or everyone's.",
-    "• create — gift: name, status (idea, offered, received), optional value, url, comment, date. debt: amount, direction (i_owe or they_owe), reason.",
-    "• update — by id; a debt can be marked settled.",
+    "• create — gift: name, status (idea, offered, received), optional value, url, comment, date, who it's for (for: when it's for someone else, e.g. the contact's child) and a photo (the id of a photo uploaded with monica_media). debt: amount, direction (i_owe or they_owe), reason.",
+    "• update — by id; a debt can be marked settled; a gift photo is added with photo.",
     "• delete — by id (confirm: true).",
   ].join(" "),
   input: z.discriminatedUnion("action", [
@@ -239,6 +290,8 @@ export const giftsDebtsTool = tool({
       url: z.string().max(1000).optional(),
       comment: z.string().max(100000).optional(),
       date: Day.optional().describe("gift: when it was given or received"),
+      for: Contact.optional().describe("gift: who it's for, when not the contact themselves (e.g. their child)"),
+      photo: Id("photo").optional().describe("gift: a photo uploaded with monica_media"),
       amount: z.number().min(0).optional().describe("debt: how much"),
       direction: z.enum(["i_owe", "they_owe"]).optional().describe("debt: who owes whom"),
       reason: z.string().max(100000).optional().describe("debt: what for"),
@@ -253,6 +306,8 @@ export const giftsDebtsTool = tool({
       url: z.string().max(1000).nullable().optional(),
       comment: z.string().max(100000).nullable().optional(),
       date: Day.nullable().optional(),
+      for: Contact.nullable().optional(),
+      photo: Id("photo").optional(),
       amount: z.number().min(0).optional(),
       direction: z.enum(["i_owe", "they_owe"]).optional(),
       reason: z.string().max(100000).nullable().optional(),
@@ -272,8 +327,19 @@ export const giftsDebtsTool = tool({
         const c = await ctx.resolve.contact(input.contact);
         if (input.kind === "gift") {
           if (!input.name) throw new Error("gift: give its name");
-          const body = { contact_id: c.id, name: input.name, status: input.status ?? "idea", value: input.value ?? null, url: input.url ?? null, comment: input.comment ?? null, date: input.date ?? null };
-          return fmt((await m.req("POST", "/gifts", body)).data);
+          // Monica keeps a gift's value as amount
+          const body = {
+            contact_id: c.id,
+            name: input.name,
+            status: input.status ?? "idea",
+            amount: input.value ?? null,
+            url: input.url ?? null,
+            comment: input.comment ?? null,
+            date: input.date ?? null,
+            recipient_id: input.for === undefined ? null : (await ctx.resolve.contact(input.for)).id,
+          };
+          const gift = (await m.req("POST", "/gifts", body)).data;
+          return fmt(input.photo ? (await m.req("PUT", `/gifts/${gift.id}/photo/${input.photo}`)).data : gift);
         }
         if (input.amount === undefined || !input.direction) throw new Error("debt: give amount and direction");
         const body = { contact_id: c.id, in_debt: input.direction === "i_owe" ? "yes" : "no", status: "inprogress", amount: input.amount, reason: input.reason ?? null };
@@ -288,10 +354,11 @@ export const giftsDebtsTool = tool({
                 contact_id: cur.contact.id,
                 name: input.name ?? cur.name,
                 status: input.status ?? cur.status,
-                value: keep(input.value, cur.value),
+                amount: keep(input.value, cur.amount),
                 url: keep(input.url, cur.url),
                 comment: keep(input.comment, cur.comment),
                 date: keep(input.date, f.day(cur.date)),
+                recipient_id: input.for === undefined ? cur.recipient?.id ?? null : input.for === null ? null : (await ctx.resolve.contact(input.for)).id,
               }
             : {
                 contact_id: cur.contact.id,
@@ -300,7 +367,8 @@ export const giftsDebtsTool = tool({
                 amount: input.amount ?? cur.amount,
                 reason: keep(input.reason, cur.reason),
               };
-        return fmt((await m.req("PUT", `/${path}/${input.id}`, body)).data);
+        const out = (await m.req("PUT", `/${path}/${input.id}`, body)).data;
+        return fmt(input.kind === "gift" && input.photo ? (await m.req("PUT", `/gifts/${input.id}/photo/${input.photo}`)).data : out);
       }
       case "delete":
         await m.req("DELETE", `/${path}/${input.id}`);

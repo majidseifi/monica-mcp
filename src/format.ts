@@ -94,7 +94,8 @@ export const pet = (p: any) => clean({ id: p.id, contact: who(p.contact), name: 
 export const lifeEvent = (l: any) =>
   clean({ id: l.id, contact: who(l.contact), type: l.life_event_type?.default_life_event_type_key ?? l.life_event_type?.name, name: l.name, note: l.note, date: day(l.happened_at) });
 
-export const call = (c: any) => clean({ id: c.id, contact: who(c.contact), date: day(c.called_at), content: c.content, contact_called: c.contact_called });
+export const call = (c: any) =>
+  clean({ id: c.id, contact: who(c.contact), date: day(c.called_at), content: c.content, who_called: c.contact_called ? "them" : "me", emotions: (c.emotions ?? []).map((e: any) => e.name) });
 
 export const conversation = (c: any) =>
   clean({
@@ -146,7 +147,18 @@ export const reminder = (r: any) =>
 export const task = (t: any) => clean({ id: t.id, contact: who(t.contact), title: t.title, description: t.description, done: !!t.completed, done_on: day(t.completed_at), created: day(t.created_at) });
 
 export const gift = (g: any) =>
-  clean({ id: g.id, contact: who(g.contact), name: g.name, status: g.status, value: g.amount_with_currency ?? g.value, comment: g.comment, url: g.url, date: day(g.date) });
+  clean({
+    id: g.id,
+    contact: who(g.contact),
+    for: who(g.recipient),
+    name: g.name,
+    status: g.status,
+    value: g.amount_with_currency || g.amount,
+    comment: g.comment,
+    url: g.url,
+    date: day(g.date),
+    photos: (g.photos ?? []).map((p: any) => clean({ id: p.id, url: p.link })),
+  });
 
 export const debt = (d: any) =>
   clean({

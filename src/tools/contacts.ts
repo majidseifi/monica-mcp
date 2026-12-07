@@ -13,6 +13,7 @@ const Profile = {
   nickname: z.string().max(100).nullable().optional(),
   gender: z.string().nullable().optional().describe("A gender name, e.g. Woman, Man, Rather not say (monica_reference kind=genders)"),
   birthdate: Birthdate.optional(),
+  birthday_reminder: z.boolean().optional().describe("A yearly reminder of their birthday; on by default whenever there is a birthdate"),
   description: z.string().max(1000).nullable().optional().describe("A short line about them"),
   job: z.string().max(255).nullable().optional(),
   company: z.string().max(255).nullable().optional(),
@@ -49,10 +50,15 @@ export const ContactsInput = z.discriminatedUnion("action", [
   z.object({ action: z.literal("delete"), contact: Contact, confirm: Confirm }),
 ]);
 
+// The fields that go through Monica's contact update (PUT /contacts/{id})
+const PROFILE_KEYS = ["first_name", "last_name", "nickname", "gender", "birthdate", "birthday_reminder", "description", "deceased", "deceased_date"];
+
 // Monica's create/update take the whole profile: its date and deceased flags
 // are required, and a field left out is cleared. So an update starts from
-// the contact as it is.
-function profileBody(cur: any) {
+// the contact as it is. Monica also rebuilds the birthday on every update and
+// drops its yearly reminder unless asked to keep it, so a known birthdate keeps
+// its reminder by default.
+export function profileBody(cur: any) {
   const b = cur?.information?.dates?.birthdate ?? {};
   const d = cur?.information?.dates?.deceased_date ?? {};
   const body: Record<string, any> = {
@@ -61,6 +67,7 @@ function profileBody(cur: any) {
     nickname: cur?.nickname ?? null,
     description: cur?.description ?? null,
     is_birthdate_known: !!b.date,
+    birthdate_add_reminder: !!b.date,
     is_deceased: !!cur?.is_dead,
     is_deceased_date_known: !!d.date,
   };
@@ -81,17 +88,19 @@ function profileBody(cur: any) {
 function setBirthdate(body: Record<string, any>, v: string | null) {
   for (const k of ["birthdate_day", "birthdate_month", "birthdate_year", "birthdate_is_age_based", "birthdate_age"]) delete body[k];
   body.is_birthdate_known = v !== null;
+  body.birthdate_add_reminder = v !== null;
   if (v === null) return;
   const m = v.replace(/^--/, "").split("-").map(Number);
   if (m.length === 3) [body.birthdate_year, body.birthdate_month, body.birthdate_day] = m;
   else [body.birthdate_month, body.birthdate_day] = m;
 }
 
-async function applyProfile(ctx: Ctx, body: Record<string, any>, input: any) {
+export async function applyProfile(ctx: Ctx, body: Record<string, any>, input: any) {
   if (input.first_name !== undefined) body.first_name = input.first_name;
   for (const k of ["last_name", "nickname", "description"]) if (input[k] !== undefined) body[k] = input[k];
   if (input.gender !== undefined) body.gender_id = input.gender === null ? null : (await ctx.resolve.gender(input.gender)).id;
   if (input.birthdate !== undefined) setBirthdate(body, input.birthdate);
+  if (input.birthday_reminder !== undefined) body.birthdate_add_reminder = input.birthday_reminder && body.is_birthdate_known;
   if (input.deceased !== undefined) body.is_deceased = input.deceased;
   if (input.deceased_date !== undefined) {
     for (const k of ["deceased_date_day", "deceased_date_month", "deceased_date_year"]) delete body[k];
@@ -214,12 +223,17 @@ export const contactsTool = tool({
       }
       case "update": {
         const { id } = await ctx.resolve.contact(input.contact);
-        const cur = (await ctx.monica.req("GET", `/contacts/${id}`)).data;
-        const body = profileBody(cur);
-        if (cur.gender && input.gender === undefined) body.gender_id = (await ctx.resolve.gender(cur.gender).catch(() => null))?.id;
-        await applyProfile(ctx, body, input);
-        await ctx.monica.req("PUT", `/contacts/${id}`, body);
-        ctx.resolve.forgetContact(id);
+        // ponytail: Monica's update also clears what its API never returns (a
+        // middle name, where you met), so it's sent only when the profile itself
+        // changes; job, food and how you met have endpoints of their own
+        if (PROFILE_KEYS.some((k) => (input as any)[k] !== undefined)) {
+          const cur = (await ctx.monica.req("GET", `/contacts/${id}`)).data;
+          const body = profileBody(cur);
+          if (cur.gender && input.gender === undefined) body.gender_id = (await ctx.resolve.gender(cur.gender).catch(() => null))?.id;
+          await applyProfile(ctx, body, input);
+          await ctx.monica.req("PUT", `/contacts/${id}`, body);
+          ctx.resolve.forgetContact(id);
+        }
         await extras(ctx, id, input);
         return f.contactDetail((await ctx.monica.req("GET", `/contacts/${id}`)).data);
       }
