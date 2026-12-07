@@ -4,12 +4,24 @@ import { z } from "zod";
 import * as f from "../format.js";
 import { Confirm, Contact, Day, Id, Limit, today, tool, WRITES } from "./common.js";
 import { emotionId, Emotions } from "./people.js";
+import { norm, type Ref } from "../resolve.js";
 
 // Monica sorts lists by creation only; these are then ordered by their date
 const byDate = (a: any, b: any) => String(b.date).localeCompare(String(a.date));
 
 const contactPath = async (ctx: any, contact: unknown, path: string) =>
   contact === undefined ? `/${path}` : `/contacts/${(await ctx.resolve.contact(contact)).id}/${path}`;
+
+// Who a gift is for: usually one of the contact's relatives, who may be a
+// partial contact that Monica's search never returns, so look there first.
+async function recipient(ctx: any, contactId: number, ref: Ref): Promise<number> {
+  if (typeof ref === "number" || /^\d+$/.test(String(ref))) return Number(ref);
+  const want = norm(String(ref));
+  const relatives = (await ctx.monica.list(`/contacts/${contactId}/relationships`)).map((r: any) => r.of_contact).filter(Boolean);
+  const hits = relatives.filter((o: any) => [o.complete_name, `${o.first_name ?? ""} ${o.last_name ?? ""}`, o.first_name, o.nickname].some((n) => n && norm(n) === want));
+  if (hits.length === 1) return hits[0].id;
+  return (await ctx.resolve.contact(ref)).id;
+}
 
 const WhoCalled = z.enum(["me", "them"]).describe("Who made the call: me (default) or them");
 
@@ -336,7 +348,7 @@ export const giftsDebtsTool = tool({
             url: input.url ?? null,
             comment: input.comment ?? null,
             date: input.date ?? null,
-            recipient_id: input.for === undefined ? null : (await ctx.resolve.contact(input.for)).id,
+            recipient_id: input.for === undefined ? null : await recipient(ctx, c.id, input.for),
           };
           const gift = (await m.req("POST", "/gifts", body)).data;
           return fmt(input.photo ? (await m.req("PUT", `/gifts/${gift.id}/photo/${input.photo}`)).data : gift);
@@ -358,7 +370,7 @@ export const giftsDebtsTool = tool({
                 url: keep(input.url, cur.url),
                 comment: keep(input.comment, cur.comment),
                 date: keep(input.date, f.day(cur.date)),
-                recipient_id: input.for === undefined ? cur.recipient?.id ?? null : input.for === null ? null : (await ctx.resolve.contact(input.for)).id,
+                recipient_id: input.for === undefined ? cur.recipient?.id ?? null : input.for === null ? null : await recipient(ctx, cur.contact.id, input.for),
               }
             : {
                 contact_id: cur.contact.id,

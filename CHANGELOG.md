@@ -12,6 +12,8 @@
 - Gifts: `for` (who it's for, when not the contact themselves) and `photo` (a photo uploaded with `monica_media`).
 - Relationships: `new_person` adds someone who isn't a contact of their own (a friend's child), kept by Monica as a partial contact; removing the relationship removes them.
 - Fixed: a gift's value was never saved: Monica reads `amount`, not `value`.
+- Fixed: a contact name that matched nobody exactly could land on someone else: Monica's search matches any part of a name, so "Mila Testman" found Zed Testman. A near match must now carry every word asked for.
+- A gift's `for` is looked up among the contact's relatives first, so it finds people known only through the contact.
 - Fixed: updating a contact dropped their yearly birthday reminder (Monica rebuilds the birthday on every update). A birthdate now keeps its reminder unless `birthday_reminder: false`.
 - Fixed: an update that only changes job, company, food preferences or how you met no longer rewrites the profile, which cleared fields Monica's API doesn't return (a middle name).
 

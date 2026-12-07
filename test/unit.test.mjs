@@ -111,6 +111,14 @@ test("contacts by name: exact matches win, ties are refused with ids, answers ar
   assert.deepEqual(await r.contact(42), { id: 42, name: "" }, "an id costs no request");
 });
 
+test("contacts by name: a near match must carry every word asked for", async () => {
+  // Monica's search matches on any part of a name: "Mila Testman" finds Zed Testman
+  const zed = { id: 20, first_name: "Zed", last_name: "Testman", complete_name: "Zed Testman" };
+  const r = new Resolver({ async page() { return { data: [zed] }; } });
+  await assert.rejects(r.contact("Mila Testman"), /no contact matches "Mila Testman"/);
+  assert.deepEqual(await r.contact("Zed Test"), { id: 20, name: "Zed Testman" });
+});
+
 test("reference names: case and underscores don't matter, and unknown names list the choices", async () => {
   const m = fakeMonica([], {
     "/relationshiptypes": [{ id: 18, name: "bestfriend", name_reverse_relationship: "bestfriend" }, { id: 8, name: "parent", name_reverse_relationship: "child" }],
@@ -168,10 +176,13 @@ test("contact_info adds a pet and a life event, activities take emotions", async
   await assert.rejects(run("monica_activities", { action: "create", contacts: ["Elia"], summary: "x", emotions: ["meh"] }), /no emotion "meh"/);
 });
 
-function recorder(gets = {}) {
+function recorder(gets = {}, lists = {}) {
   const sent = [];
   const monica = {
     sent,
+    async list(path) {
+      return lists[path] ?? [];
+    },
     async req(method, path, body) {
       sent.push({ method, path, body });
       if (method === "GET" && gets[path]) return { data: gets[path] };
@@ -203,6 +214,15 @@ test("gifts: the value goes in as amount, with who it's for and a photo", async 
   await run("monica_gifts_debts", { action: "update", kind: "gift", id: 7, status: "offered" });
   assert.equal(sent[1].body.amount, 30, "the value is kept");
   assert.equal(sent[1].body.recipient_id, 6, "who it's for is kept");
+});
+
+test("gifts: who it's for is looked up among the contact's relatives first", async () => {
+  const mila = { id: 21, first_name: "Mila", last_name: null, complete_name: "Mila" };
+  const { sent, run } = recorder({}, { "/contacts/5/relationships": [{ id: 3, of_contact: mila }] });
+  await run("monica_gifts_debts", { action: "create", kind: "gift", contact: "Elia", name: "Lego", for: "mila" });
+  assert.equal(sent[0].body.recipient_id, 21, "a partial contact, found through the relationship");
+  await run("monica_gifts_debts", { action: "create", kind: "gift", contact: "Elia", name: "Book", for: "Hamid" });
+  assert.equal(sent[1].body.recipient_id, 6, "anyone else, by name");
 });
 
 test("calls: who called and emotions", async () => {

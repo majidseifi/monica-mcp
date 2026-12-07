@@ -6,7 +6,7 @@ import type { MonicaClient } from "./monica.js";
 
 export type Ref = string | number;
 
-const norm = (s: string) => s.trim().toLowerCase().replace(/[\s_]+/g, " ");
+export const norm = (s: string) => s.trim().toLowerCase().replace(/[\s_]+/g, " ");
 
 // Lists Monica 4's API can't return. An item's id is its position, from 1.
 // Pet categories and emotions are the same on every install.
@@ -118,7 +118,15 @@ export class Resolver {
     const exact = found.filter((c: any) =>
       [`${c.first_name ?? ""} ${c.last_name ?? ""}`, c.complete_name, c.nickname, c.first_name].some((n) => n && norm(n) === want),
     );
-    const pool = exact.length ? exact : found;
+    // Monica's search matches any part of a name, so a near match must still
+    // carry every word asked for: "Mila Testman" is not Zed Testman
+    const words = want.split(" ");
+    const near = (c: any) => {
+      const parts = norm([c.first_name, c.last_name, c.nickname].filter(Boolean).join(" ")).split(" ");
+      return words.every((w) => parts.some((p) => p.startsWith(w)));
+    };
+    const pool = exact.length ? exact : found.filter(near);
+    if (pool.length === 0) throw new Error(`no contact matches "${q}". Search with monica_contacts action=search, or create one.`);
     if (pool.length === 1) {
       this.names.set(want, { id: pool[0].id, name: pool[0].complete_name, at: Date.now() });
       return { id: pool[0].id, name: pool[0].complete_name };
