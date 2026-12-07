@@ -225,6 +225,17 @@ test("gifts: who it's for is looked up among the contact's relatives first", asy
   assert.equal(sent[1].body.recipient_id, 6, "anyone else, by name");
 });
 
+test("contacts: the profile picture is set from a photo, or back to a default, without touching the profile", async () => {
+  const { sent, run } = recorder({ "/contacts/5": { id: 5, first_name: "Elia" } });
+  await run("monica_contacts", { action: "update", contact: "Elia", avatar: 9 });
+  await run("monica_contacts", { action: "update", contact: "Elia", avatar: "gravatar" });
+  const puts = sent.filter((x) => x.method === "PUT");
+  assert.deepEqual(puts, [
+    { method: "PUT", path: "/contacts/5/avatar", body: { source: "photo", photo_id: 9 } },
+    { method: "PUT", path: "/contacts/5/avatar", body: { source: "gravatar" } },
+  ]);
+});
+
 test("calls: who called and emotions", async () => {
   const { sent, run } = recorder({ "/calls/7": { id: 7, contact: { id: 5 }, called_at: "2026-12-01T00:00:00Z", content: "x", contact_called: true } });
   await run("monica_calls", { action: "create", contact: "Elia", who_called: "them", emotions: ["joy"] });

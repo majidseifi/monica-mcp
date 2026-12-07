@@ -249,7 +249,7 @@ try {
     const d2 = await call("monica_gifts_debts", { action: "update", kind: "debt", id: d.id, settled: true });
     expect(d2.status === "settled" && d2.reason === "Lunch", JSON.stringify(d2));
   });
-  await check("gifts: value, who it's for and a photo", async () => {
+  await check("gifts: value, who it's for and a photo; a photo as profile picture", async () => {
     const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
     const p = await call("monica_media", { action: "upload", kind: "photo", contact: B, base64: png, filename: "engine.png" });
     const g = await call("monica_gifts_debts", { action: "create", kind: "gift", contact: B, name: "Gears", value: 42, for: A, photo: p.id });
@@ -257,6 +257,9 @@ try {
     const u = await call("monica_gifts_debts", { action: "update", kind: "gift", id: g.id, status: "offered" });
     expect(String(u.value).includes("42") && u.for?.name?.includes("Ada"), JSON.stringify(u));
     await call("monica_gifts_debts", { action: "delete", kind: "gift", id: g.id, confirm: true });
+    const c = await call("monica_contacts", { action: "update", contact: B, avatar: p.id });
+    expect(c.avatar === "photo", `the photo as profile picture: ${JSON.stringify(c).slice(0, 200)}`);
+    expect((await call("monica_contacts", { action: "update", contact: B, avatar: "default" })).avatar === "default", "back to the default picture");
     await call("monica_media", { action: "delete", kind: "photo", id: p.id, confirm: true });
   });
   await check("contacts get includes the lot", async () => {

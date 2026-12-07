@@ -46,7 +46,16 @@ export const ContactsInput = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("get"), contact: Contact, include: Include }),
   z.object({ action: z.literal("create"), first_name: z.string().min(1).max(100), ...Profile }),
-  z.object({ action: z.literal("update"), contact: Contact, first_name: z.string().min(1).max(100).optional(), ...Profile }),
+  z.object({
+    action: z.literal("update"),
+    contact: Contact,
+    first_name: z.string().min(1).max(100).optional(),
+    ...Profile,
+    avatar: z
+      .union([z.number().int().min(1), z.enum(["default", "gravatar", "adorable"])])
+      .optional()
+      .describe("Profile picture: the id of a photo uploaded with monica_media, or default (initials), gravatar, adorable"),
+  }),
   z.object({ action: z.literal("delete"), contact: Contact, confirm: Confirm }),
 ]);
 
@@ -112,8 +121,11 @@ export async function applyProfile(ctx: Ctx, body: Record<string, any>, input: a
   }
 }
 
-// job, company, food preferences and how you met have endpoints of their own
+// job, company, food preferences, how you met and the picture have endpoints of their own
 async function extras(ctx: Ctx, id: number, input: any) {
+  if (input.avatar !== undefined) {
+    await ctx.monica.req("PUT", `/contacts/${id}/avatar`, typeof input.avatar === "number" ? { source: "photo", photo_id: input.avatar } : { source: input.avatar });
+  }
   if (input.food_preferences !== undefined) await ctx.monica.req("PUT", `/contacts/${id}/food`, { food_preferences: input.food_preferences });
   if (input.job !== undefined || input.company !== undefined) {
     const cur = (await ctx.monica.req("GET", `/contacts/${id}`)).data.information?.career ?? {};
@@ -183,7 +195,7 @@ export const contactsTool = tool({
     "• list — browse all contacts, a page at a time.",
     "• get — one contact's profile (birthdate, job, food preferences, how you met, addresses, relationships, tags) plus their contact details, recent notes, activities, reminders, pets and life events; choose more with include.",
     "• create — add a contact. Only first_name is required.",
-    "• update — change any profile field; fields left out are kept, null clears one.",
+    "• update — change any profile field, or the profile picture (avatar: a photo uploaded with monica_media); fields left out are kept, null clears one.",
     "• delete — remove a contact and everything attached to it (confirm: true).",
     "Everywhere a contact is needed, a name works as well as an id; if a name matches several people, the error lists them with ids.",
   ].join(" "),

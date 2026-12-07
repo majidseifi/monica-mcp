@@ -53,6 +53,7 @@ export function contactDetail(c: any) {
     met_through: who(info.how_you_met?.first_met_through_contact),
     first_met: firstMet(info.how_you_met?.first_met_date),
     food_preferences: info.food_preferences,
+    avatar: info.avatar?.source,
     deceased_date: day(info.dates?.deceased_date?.date),
     stay_in_touch_every_days: c.stay_in_touch_frequency,
     addresses: (c.addresses ?? []).map(address),
