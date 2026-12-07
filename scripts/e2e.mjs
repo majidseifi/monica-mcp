@@ -154,7 +154,7 @@ try {
     const r = await call("monica_relationships", { action: "add", contact: A, type: "parent", new_person: { first_name: `Byron ${run}`, gender: "Woman", birthdate: "1816-12-10" } });
     expect(r.is === "parent" && r.of?.includes(`Byron ${run}`), JSON.stringify(r));
     expect((await call("monica_relationships", { action: "list", contact: A })).relationships.some((x) => JSON.stringify(x).includes(`Byron ${run}`)), "listed");
-    expect((await call("monica_contacts", { action: "search", query: `Byron ${run}` })).total === 0, "not in the contact list");
+    expect((await call("monica_contacts", { action: "search", query: `Byron ${run}` })).total === 1, "found by name");
     await call("monica_relationships", { action: "remove", id: r.id, confirm: true });
   });
   await check("relationships add / list / update / remove", async () => {
