@@ -152,7 +152,7 @@ try {
   // relationships
   await check("relationships with a new person, kept as a partial contact", async () => {
     const r = await call("monica_relationships", { action: "add", contact: A, type: "parent", new_person: { first_name: `Byron ${run}`, gender: "Woman", birthdate: "1816-12-10" } });
-    expect(r.is === "parent" && r.of?.includes(`Byron ${run}`), JSON.stringify(r));
+    expect(r.relationship?.startsWith(`Byron ${run} is E2E Ada`) && r.relationship.endsWith("'s parent"), JSON.stringify(r));
     expect((await call("monica_relationships", { action: "list", contact: A })).relationships.some((x) => JSON.stringify(x).includes(`Byron ${run}`)), "listed");
     expect(!(await call("monica_contacts", { action: "search", query: `Byron ${run}` })).contacts.some((c) => c.name.startsWith("Byron")), "not in the contact list");
     const g = await call("monica_gifts_debts", { action: "create", kind: "gift", contact: A, name: "A book of poems", for: `Byron ${run}` });
@@ -162,11 +162,11 @@ try {
   });
   await check("relationships add / list / update / remove", async () => {
     const r = await call("monica_relationships", { action: "add", contact: A, type: "friend", other: B });
-    expect(r.is === "friend", JSON.stringify(r));
+    expect(r.relationship?.startsWith(`${B} is E2E Ada`) && r.relationship.endsWith("'s friend"), JSON.stringify(r));
     const l = await call("monica_relationships", { action: "list", contact: B });
     expect(l.relationships.length >= 1, JSON.stringify(l));
     const u = await call("monica_relationships", { action: "update", id: r.id, type: "colleague" });
-    expect(u.is === "colleague", JSON.stringify(u));
+    expect(u.relationship?.startsWith(`${B} is E2E Ada`) && u.relationship.endsWith("'s colleague"), JSON.stringify(u));
     await call("monica_relationships", { action: "remove", id: r.id, confirm: true });
   });
 

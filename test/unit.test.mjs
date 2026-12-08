@@ -121,13 +121,13 @@ test("contacts by name: a near match must carry every word asked for", async () 
 
 test("reference names: case and underscores don't matter, and unknown names list the choices", async () => {
   const m = fakeMonica([], {
-    "/relationshiptypes": [{ id: 18, name: "bestfriend", name_reverse_relationship: "bestfriend" }, { id: 8, name: "parent", name_reverse_relationship: "child" }],
+    "/relationshiptypes": [{ id: 18, name: "bestfriend", name_reverse_relationship: "bestfriend" }, { id: 8, name: "parent", name_reverse_relationship: "child" }, { id: 9, name: "child", name_reverse_relationship: "parent" }],
     "/contactfieldtypes": [{ id: 1, name: "Email", type: "email" }],
   });
   const r = new Resolver(m);
-  assert.equal((await r.relationshipType("Child")).id, 8);
+  assert.equal((await r.relationshipType("Child")).id, 9, "child, not parent (whose reverse is child)");
   assert.equal((await r.contactFieldType("EMAIL")).id, 1);
-  await assert.rejects(r.relationshipType("nemesis"), /no relationship type "nemesis". Choose one of: bestfriend, parent/);
+  await assert.rejects(r.relationshipType("nemesis"), /no relationship type "nemesis". Choose one of: bestfriend, parent, child/);
 });
 
 test("pets, emotions and life events: names to Monica's fixed ids", async () => {
@@ -272,4 +272,11 @@ test("relationships: a new person is created as a partial contact first", async 
   assert.equal(sent[0].body.birthdate_year, 2019);
   assert.deepEqual(sent[1].body, { contact_is: 5, relationship_type_id: 3, of_contact: 7 });
   await assert.rejects(run("monica_relationships", { action: "add", contact: "Elia", type: "parent" }), /other .* or new_person/);
+});
+
+test("relationships read the way Monica shows them: contact_is's page lists of_contact as its type", async () => {
+  const majid = { complete_name: "Majid" }, mojtaba = { complete_name: "Mojtaba" };
+  const { run } = recorder({}, { "/contacts/5/relationships": [{ id: 3, contact_is: majid, relationship_type: { name: "parent" }, of_contact: mojtaba }] });
+  const { relationships } = await run("monica_relationships", { action: "list", contact: "Elia" });
+  assert.deepEqual(relationships, [{ id: 3, relationship: "Mojtaba is Majid's parent" }]);
 });

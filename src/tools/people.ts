@@ -182,7 +182,7 @@ async function addressBody(ctx: any, base: Record<string, any>, input: any) {
 export const relationshipsTool = tool({
   name: "monica_relationships",
   description: [
-    "How contacts are related. A relationship reads 'contact is <type> of other', e.g. contact=Alice, type=parent, other=Bob means Alice is Bob's parent; Monica records the reverse (Bob is Alice's child) itself.",
+    "How contacts are related. A relationship reads 'other is contact's <type>', e.g. contact=Alice, type=parent, other=Bob means Bob is Alice's parent (Alice's page in Monica lists Bob under parent); Monica records the reverse (Alice is Bob's child) itself.",
     "• list — a contact's relationships.",
     "• add — relate two contacts; for someone who isn't a contact of their own (a friend's child, a colleague's partner) give new_person instead of other: Monica keeps them as a partial contact, shown only on this contact's page.",
     "• update — change a relationship's type.",
@@ -212,7 +212,7 @@ export const relationshipsTool = tool({
   annotations: { ...WRITES, title: "Monica relationships" },
   async handler(ctx, input) {
     const m = ctx.monica;
-    const rel = (r: any) => ({ id: r.id, contact: r.contact_is?.complete_name, is: r.relationship_type?.name ?? r.relationship?.name, of: r.of_contact?.complete_name });
+    const rel = (r: any) => ({ id: r.id, relationship: `${r.of_contact?.complete_name} is ${r.contact_is?.complete_name}'s ${r.relationship_type?.name ?? r.relationship?.name}` });
     switch (input.action) {
       case "list": {
         const c = await ctx.resolve.contact(input.contact);

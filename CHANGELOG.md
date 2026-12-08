@@ -12,6 +12,8 @@
 - Gifts: `for` (who it's for, when not the contact themselves) and `photo` (a photo uploaded with `monica_media`).
 - Contacts: `avatar` on update sets the profile picture from a photo uploaded with `monica_media`, or back to default, gravatar or adorable; `get` shows which one is in use.
 - Relationships: `new_person` adds someone who isn't a contact of their own (a friend's child), kept by Monica as a partial contact; removing the relationship removes them.
+- Fixed: relationships were described backwards. `contact=Alice, type=parent, other=Bob` makes Bob Alice's parent, as Monica shows it on Alice's page; the tool said the opposite, so a parent was filed as a child. Results now spell it out ("Bob is Alice's parent").
+- Fixed: asking for a relationship type by its reverse name (child, grandchild, nephew…) found the opposite type (parent, grandparent, uncle…); types now match by their own name only.
 - Fixed: a gift's value was never saved: Monica reads `amount`, not `value`.
 - Fixed: a contact name that matched nobody exactly could land on someone else: Monica's search matches any part of a name, so "Mila Testman" found Zed Testman. A near match must now carry every word asked for.
 - A gift's `for` is looked up among the contact's relatives first, so it finds people known only through the contact.

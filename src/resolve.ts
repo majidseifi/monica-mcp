@@ -90,7 +90,7 @@ export class Resolver {
     return this.pick("/activitytypes", "activity type", ref);
   }
   relationshipType(ref: Ref) {
-    return this.pick("/relationshiptypes", "relationship type", ref, (x) => [x.name, x.name_reverse_relationship]);
+    return this.pick("/relationshiptypes", "relationship type", ref);
   }
   contactFieldType(ref: Ref) {
     return this.pick("/contactfieldtypes", "contact field type", ref, (x) => [x.name, x.type]);
