@@ -3,6 +3,7 @@
 import { z } from "zod";
 import type { MonicaClient } from "../monica.js";
 import type { Resolver } from "../resolve.js";
+import { localDay } from "../format.js";
 
 export interface Ctx {
   monica: MonicaClient;
@@ -40,4 +41,5 @@ export const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "use YYYY-MM-DD").des
 export const Limit = z.number().int().min(1).max(100).default(20).describe("How many to return, newest first");
 export const Confirm = z.literal(true).describe("Must be true: deleting can't be undone");
 
-export const today = () => new Date().toISOString().slice(0, 10);
+// today in the server's timezone (TZ), not UTC's: past 7pm in Toronto, UTC is already on tomorrow
+export const today = () => localDay(new Date())!;

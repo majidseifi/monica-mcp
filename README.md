@@ -89,6 +89,7 @@ docker run -d -p 127.0.0.1:8080:8080 \
 | `MCP_BEARER_TOKEN` | | HTTP: the token clients send |
 | `MCP_OAUTH_ISSUER`, `MCP_OAUTH_CANONICAL_URL`, `MCP_OAUTH_AUDIENCE`, `MCP_OAUTH_JWKS_URI` | | HTTP: optional OAuth 2.1 |
 | `MONICA_TIMEOUT_MS` | `15000` | Per request to Monica |
+| `TZ` | `UTC` | Your timezone (`America/Toronto`): what "today" is, and the day a note or journal entry was written |
 
 A `.env` file in the working directory is read when the variables aren't already set. Logs go to stderr.
 
