@@ -209,7 +209,7 @@ export const remindersTool = tool({
       case "list": {
         // Monica keeps a deleted contact's reminders, with no contact: skip them
         const all = (await m.list(await contactPath(ctx, input.contact, "reminders"))).filter((r: any) => r.contact).map(f.reminder);
-        const until = new Date(Date.now() + input.days * 86400e3).toISOString().slice(0, 10);
+        const until = f.localDay(new Date(Date.now() + input.days * 86400e3))!;
         const upcoming = all.filter((r: any) => r.next && (input.contact !== undefined || r.next <= until)).sort((a: any, b: any) => a.next.localeCompare(b.next));
         return { from: today(), ...(input.contact === undefined ? { until } : {}), reminders: upcoming };
       }
@@ -393,14 +393,14 @@ export const journalTool = tool({
   name: "monica_journal",
   description: [
     "The journal: dated entries about your own days, not tied to a contact.",
-    "• list — recent entries. • get — one entry. • create — write an entry (date: today by default).",
+    "• list — recent entries. • get — one entry. • create — write an entry: Monica dates it the moment it's written, and can't backdate it.",
     "• update — change it. • delete — remove it (confirm: true).",
   ].join(" "),
   input: z.discriminatedUnion("action", [
     z.object({ action: z.literal("list"), limit: Limit }),
     z.object({ action: z.literal("get"), id: Id("journal entry") }),
-    z.object({ action: z.literal("create"), post: z.string().min(1).max(1000000), title: z.string().max(255).optional(), date: Day.optional() }),
-    z.object({ action: z.literal("update"), id: Id("journal entry"), post: z.string().min(1).max(1000000).optional(), title: z.string().max(255).nullable().optional(), date: Day.optional() }),
+    z.object({ action: z.literal("create"), post: z.string().min(1).max(1000000), title: z.string().max(255).optional() }),
+    z.object({ action: z.literal("update"), id: Id("journal entry"), post: z.string().min(1).max(1000000).optional(), title: z.string().max(255).nullable().optional() }),
     z.object({ action: z.literal("delete"), id: Id("journal entry"), confirm: Confirm }),
   ]),
   annotations: { ...WRITES, title: "Monica journal" },
@@ -412,10 +412,10 @@ export const journalTool = tool({
       case "get":
         return f.journalEntry((await m.req("GET", `/journal/${input.id}`)).data);
       case "create":
-        return f.journalEntry((await m.req("POST", "/journal", { title: input.title ?? null, post: input.post, date: input.date ?? today() })).data);
+        return f.journalEntry((await m.req("POST", "/journal", { title: input.title ?? null, post: input.post })).data);
       case "update": {
         const cur = (await m.req("GET", `/journal/${input.id}`)).data;
-        const body = { title: input.title !== undefined ? input.title : cur.title, post: input.post ?? cur.post, date: input.date ?? f.day(cur.date) };
+        const body = { title: input.title !== undefined ? input.title : cur.title, post: input.post ?? cur.post };
         return f.journalEntry((await m.req("PUT", `/journal/${input.id}`, body)).data);
       }
       case "delete":

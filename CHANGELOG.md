@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed: dates followed UTC, not your timezone. In Toronto after 7pm, "today" (the date a new call, activity, conversation or life event gets when none is given) was already tomorrow, and a note or journal entry written that evening showed tomorrow's date. Set `TZ` to your timezone (`TZ=America/Toronto`); without it, the server keeps UTC.
+- `monica_journal` create and update no longer take a `date`: Monica's API ignores it and dates an entry the moment it's written, so the tool reported a date it never set.
 - Pets: `monica_contact_info` kind `pet` lists, adds, updates and removes a contact's pets, by type (dog, cat, bird…) and name.
 - Life events: `monica_contact_info` kind `life_event` (new job, moved, marriage, new child… 43 types), dated to the day, month or year. Monica 4's API can't list life event types, so they are matched to the ids Monica gives the first account on an install; on another account Monica refuses them (404).
 - Food preferences: `food_preferences` on `monica_contacts` create and update.

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { loadConfig } from "../dist/config.js";
-import { nextOccurrence, birthdate, contactSummary } from "../dist/format.js";
+import { nextOccurrence, birthdate, contactSummary, localDay, note, call, journalEntry } from "../dist/format.js";
 import { Resolver } from "../dist/resolve.js";
 import { TOOLS } from "../dist/server.js";
 import { zodToJsonSchema } from "../dist/schema.js";
@@ -279,4 +279,27 @@ test("relationships read the way Monica shows them: contact_is's page lists of_c
   const { run } = recorder({}, { "/contacts/5/relationships": [{ id: 3, contact_is: majid, relationship_type: { name: "parent" }, of_contact: mojtaba }] });
   const { relationships } = await run("monica_relationships", { action: "list", contact: "Elia" });
   assert.deepEqual(relationships, [{ id: 3, relationship: "Mojtaba is Majid's parent" }]);
+});
+
+test("dates: a moment is told in the server's timezone (TZ), a calendar date as Monica keeps it", async () => {
+  const before = process.env.TZ;
+  process.env.TZ = "America/Toronto";
+  try {
+    // 21:41 on 13 December in Toronto is 02:41 UTC on the 14th
+    const at = "2026-12-14T02:41:54Z";
+    assert.equal(localDay(at), "2026-12-13");
+    assert.equal(localDay("2026-07-14T03:30:00Z"), "2026-07-13", "summer time");
+    assert.equal(note({ id: 1, body: "x", created_at: at }).created, "2026-12-13");
+    assert.equal(call({ id: 1, called_at: "2026-12-13T00:00:00Z" }).date, "2026-12-13", "a calendar date isn't moved");
+    // an entry written through the API is dated when it was written...
+    assert.equal(journalEntry({ id: 1, post: "x", date: "2026-12-14T02:41:54.000000Z", created_at: at }).date, "2026-12-13");
+    // ...one written in Monica's web app keeps the day picked there
+    assert.equal(journalEntry({ id: 2, post: "x", date: "2026-12-10T00:00:00.000000Z", created_at: at }).date, "2026-12-10");
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
+  const { sent, run } = recorder();
+  await run("monica_journal", { action: "create", post: "x" });
+  assert.equal("date" in sent[0].body, false, "Monica can't date an entry, so none is sent");
 });

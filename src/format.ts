@@ -3,6 +3,16 @@
 
 export const day = (v: string | null | undefined) => (v ? String(v).slice(0, 10) : null);
 
+// The day a moment (created_at, completed_at…) fell on in the server's
+// timezone, TZ (UTC when unset). Not for calendar dates (a call's or an
+// activity's date): Monica sends those as midnight UTC, and day() reads them.
+export const localDay = (v: string | Date | null | undefined) => {
+  if (!v) return null;
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return day(String(v));
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 10);
+};
+
 const clean = <T extends Record<string, any>>(o: T): T =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && v.length === 0))) as T;
 
@@ -59,8 +69,8 @@ export function contactDetail(c: any) {
     addresses: (c.addresses ?? []).map(address),
     relationships,
     statistics: c.statistics,
-    created: day(c.created_at),
-    updated: day(c.updated_at),
+    created: localDay(c.created_at),
+    updated: localDay(c.updated_at),
   });
 }
 
@@ -77,7 +87,7 @@ export const address = (a: any) =>
     country: a.country?.name ?? a.country?.iso,
   });
 
-export const note = (n: any) => clean({ id: n.id, contact: who(n.contact), body: n.body, favorite: n.is_favorited || null, created: day(n.created_at), updated: day(n.updated_at) });
+export const note = (n: any) => clean({ id: n.id, contact: who(n.contact), body: n.body, favorite: n.is_favorited || null, created: localDay(n.created_at), updated: localDay(n.updated_at) });
 
 export const activity = (a: any) =>
   clean({
@@ -110,7 +120,7 @@ export const conversation = (c: any) =>
 const REPEAT: Record<string, string> = { one_time: "once", day: "daily", week: "weekly", month: "monthly", year: "yearly" };
 
 // The next date a reminder comes round on (today or later)
-export function nextOccurrence(r: any, today = new Date().toISOString().slice(0, 10)): string | null {
+export function nextOccurrence(r: any, today = localDay(new Date())!): string | null {
   const start = day(r.initial_date);
   if (!start) return null;
   if (r.frequency_type === "one_time" || start >= today) return start >= today || r.frequency_type !== "one_time" ? start : null;
@@ -145,7 +155,7 @@ export const reminder = (r: any) =>
     next: nextOccurrence(r),
   });
 
-export const task = (t: any) => clean({ id: t.id, contact: who(t.contact), title: t.title, description: t.description, done: !!t.completed, done_on: day(t.completed_at), created: day(t.created_at) });
+export const task = (t: any) => clean({ id: t.id, contact: who(t.contact), title: t.title, description: t.description, done: !!t.completed, done_on: localDay(t.completed_at), created: localDay(t.created_at) });
 
 export const gift = (g: any) =>
   clean({
@@ -169,10 +179,13 @@ export const debt = (d: any) =>
     amount: d.amount_with_currency ?? d.amount,
     reason: d.reason,
     status: d.status === "complete" || d.status === "completed" ? "settled" : "outstanding",
-    created: day(d.created_at),
+    created: localDay(d.created_at),
   });
 
-export const journalEntry = (j: any) => clean({ id: j.id, date: day(j.date), title: j.title, post: j.post });
+// Monica dates an entry written through its API by the moment it was written
+// (its created_at); one written in Monica's web app by the day picked there
+export const journalEntry = (j: any) =>
+  clean({ id: j.id, date: Date.parse(j.date) === Date.parse(j.created_at) ? localDay(j.created_at) : day(j.date), title: j.title, post: j.post });
 
 export const media = (m: any) =>
-  clean({ id: m.id, contact: who(m.contact), name: m.original_filename ?? m.filename, type: m.mime_type, size: m.filesize, url: m.link, created: day(m.created_at) });
+  clean({ id: m.id, contact: who(m.contact), name: m.original_filename ?? m.filename, type: m.mime_type, size: m.filesize, url: m.link, created: localDay(m.created_at) });
